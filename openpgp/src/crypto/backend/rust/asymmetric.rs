@@ -62,7 +62,8 @@ impl Asymmetric for super::Backend {
                 => true,
             MLDSA65_Ed25519 | MLDSA87_Ed448 => false,
             SLHDSA128s | SLHDSA128f | SLHDSA256s => false,
-            MLKEM768_X25519 | MLKEM1024_X448 => false,
+            MLKEM768_X25519 => true,
+            MLKEM1024_X448 => false,
             X448 | Ed448 |
             ElGamalEncrypt | ElGamalEncryptSign | Private(_) | Unknown(_)
                 => false,
@@ -197,6 +198,116 @@ impl Asymmetric for super::Backend {
         let sig = dsa::Signature::from_components(r.into(), s.into())?;
         public.verify_prehash(digest, &sig)?;
         Ok(true)
+    }
+
+    fn mlkem768_generate_key() -> Result<(Protected, Box<[u8; 1184]>)> {
+        use ml_kem::{KemCore, MlKem768, EncodedSizeUser};
+
+        let mut seed = Protected::new(64);
+        crate::crypto::random(&mut seed)?;
+
+        let (_decaps, encaps) = MlKem768::generate_deterministic(
+            (&seed[..32]).try_into().expect("correct length"),
+            (&seed[32..]).try_into().expect("correct length"));
+
+        let public = Box::new(encaps.as_bytes().into());
+        Ok((seed, public))
+    }
+
+    fn mlkem768_encapsulate(public: &[u8; 1184])
+                            -> Result<(Box<[u8; 1088]>, Protected)>
+    {
+        use ml_kem::{EncapsulateDeterministic, MlKem768Params};
+        use ml_kem::{EncodedSizeUser, kem::EncapsulationKey};
+
+        let mut m = Protected::new(32);
+        crate::crypto::random(&mut m)?;
+
+        let encaps = EncapsulationKey::<MlKem768Params>::from_bytes(public.into());
+        let (ciphertext, shared) = encaps.encapsulate_deterministic(
+            (&m[..]).try_into().expect("correct length"))
+            .expect("infallible");
+
+        let ciphertext = Box::new(ciphertext.into());
+        let shared: [u8; 32] = shared.into();
+        Ok((ciphertext, shared.into()))
+    }
+
+    fn mlkem768_decapsulate(secret: &Protected,
+                            ciphertext: &[u8; 1088])
+                            -> Result<Protected>
+    {
+        use ml_kem::{kem::Decapsulate, KemCore, MlKem768};
+
+        if secret.len() != 64 {
+            return Err(Error::InvalidKey(format!(
+                "expected 64-byte ML-KEM-768 seed, got {} bytes",
+                secret.len())).into());
+        }
+
+        let (decaps, _) = MlKem768::generate_deterministic(
+            (&secret[..32]).try_into().expect("length checked"),
+            (&secret[32..]).try_into().expect("length checked"));
+        let shared = decaps.decapsulate(ciphertext.into())
+            .expect("infallible");
+
+        let shared: [u8; 32] = shared.into();
+        Ok(shared.into())
+    }
+
+    fn mlkem1024_generate_key() -> Result<(Protected, Box<[u8; 1568]>)> {
+        use ml_kem::{KemCore, MlKem1024, EncodedSizeUser};
+
+        let mut seed = Protected::new(64);
+        crate::crypto::random(&mut seed)?;
+
+        let (_decaps, encaps) = MlKem1024::generate_deterministic(
+            (&seed[..32]).try_into().expect("correct length"),
+            (&seed[32..]).try_into().expect("correct length"));
+
+        let public = Box::new(encaps.as_bytes().into());
+        Ok((seed, public))
+    }
+
+    fn mlkem1024_encapsulate(public: &[u8; 1568])
+                             -> Result<(Box<[u8; 1568]>, Protected)>
+    {
+        use ml_kem::{EncapsulateDeterministic, MlKem1024Params};
+        use ml_kem::{EncodedSizeUser, kem::EncapsulationKey};
+
+        let mut m = Protected::new(32);
+        crate::crypto::random(&mut m)?;
+
+        let encaps = EncapsulationKey::<MlKem1024Params>::from_bytes(public.into());
+        let (ciphertext, shared) = encaps.encapsulate_deterministic(
+            (&m[..]).try_into().expect("correct length"))
+            .expect("infallible");
+
+        let ciphertext = Box::new(ciphertext.into());
+        let shared: [u8; 32] = shared.into();
+        Ok((ciphertext, shared.into()))
+    }
+
+    fn mlkem1024_decapsulate(secret: &Protected,
+                             ciphertext: &[u8; 1568])
+                             -> Result<Protected>
+    {
+        use ml_kem::{kem::Decapsulate, KemCore, MlKem1024};
+
+        if secret.len() != 64 {
+            return Err(Error::InvalidKey(format!(
+                "expected 64-byte ML-KEM-1024 seed, got {} bytes",
+                secret.len())).into());
+        }
+
+        let (decaps, _) = MlKem1024::generate_deterministic(
+            (&secret[..32]).try_into().expect("length checked"),
+            (&secret[32..]).try_into().expect("length checked"));
+        let shared = decaps.decapsulate(ciphertext.into())
+            .expect("infallible");
+
+        let shared: [u8; 32] = shared.into();
+        Ok(shared.into())
     }
 }
 
